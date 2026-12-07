@@ -1,5 +1,6 @@
 export const PAGE_SIZE = 20
 export const MAX_SAFE_PAGE = 10_000
+export const MAX_POKEMON_ID = 100_000
 
 /** Parse and clamp an external `page` query parameter into `[1, MAX_SAFE_PAGE]`. */
 export function parsePageParam(raw: string | null | undefined): number {
@@ -74,6 +75,16 @@ export function subscribePageSearch(listener: () => void): () => void {
   }
 }
 
+function commitHistorySearch(nextSearch: string, mode: 'push' | 'replace'): void {
+  const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`
+  if (mode === 'push') {
+    window.history.pushState(null, '', nextUrl)
+  } else {
+    window.history.replaceState(null, '', nextUrl)
+  }
+  notifyUrlListeners()
+}
+
 /** Synchronize `window.location` `?page=` via `pushState` or `replaceState` if changed. */
 export function syncPageUrl(page: number, mode: 'push' | 'replace'): void {
   const safePage = clampPage(page, MAX_SAFE_PAGE)
@@ -83,11 +94,57 @@ export function syncPageUrl(page: number, mode: 'push' | 'replace'): void {
     return
   }
 
-  const nextUrl = `${window.location.pathname}${buildPageSearch(safePage, window.location.search)}${window.location.hash}`
-  if (mode === 'push') {
-    window.history.pushState(null, '', nextUrl)
-  } else {
-    window.history.replaceState(null, '', nextUrl)
+  commitHistorySearch(buildPageSearch(safePage, window.location.search), mode)
+}
+
+function normalizeValidPokemonId(pokemonId: number | null): number | null {
+  return pokemonId !== null && Number.isSafeInteger(pokemonId) && pokemonId >= 1 && pokemonId <= MAX_POKEMON_ID
+    ? pokemonId
+    : null
+}
+
+/** Parse and validate an external `pokemon` query parameter into `[1, MAX_POKEMON_ID]`. */
+export function parsePokemonIdParam(raw: string | null | undefined): number | null {
+  if (typeof raw !== 'string') {
+    return null
   }
-  notifyUrlListeners()
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) {
+    return null
+  }
+  const parsed = Number(trimmed)
+  return normalizeValidPokemonId(parsed)
+}
+
+/** Read a single valid `?pokemon=` ID from a location search string (returns `null` if missing or duplicated). */
+export function readPokemonIdFromLocation(search: string): number | null {
+  const values = new URLSearchParams(search).getAll('pokemon')
+  return values.length === 1 ? parsePokemonIdParam(values[0]) : null
+}
+
+/** Build an updated query string with `?pokemon=` set or removed while preserving other params. */
+export function buildPokemonSearch(pokemonId: number | null, currentSearch: string): string {
+  const params = new URLSearchParams(currentSearch)
+  const validId = normalizeValidPokemonId(pokemonId)
+  if (validId === null) {
+    params.delete('pokemon')
+  } else {
+    params.set('pokemon', String(validId))
+  }
+  const serialized = params.toString()
+  return serialized ? `?${serialized}` : ''
+}
+
+/** Synchronize `window.location` `?pokemon=` via `pushState` or `replaceState` if changed. */
+export function syncPokemonUrl(pokemonId: number | null, mode: 'push' | 'replace'): void {
+  const targetId = normalizeValidPokemonId(pokemonId)
+  const values = new URLSearchParams(window.location.search).getAll('pokemon')
+  if (
+    (targetId === null && values.length === 0) ||
+    (targetId !== null && values.length === 1 && values[0] === String(targetId))
+  ) {
+    return
+  }
+
+  commitHistorySearch(buildPokemonSearch(targetId, window.location.search), mode)
 }
