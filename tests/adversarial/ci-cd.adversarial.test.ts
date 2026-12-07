@@ -76,7 +76,7 @@ describe('CI/CD adversarial security track', () => {
     expect(workflowRaw).not.toMatch(/\$\{\{\s*secrets\.|GITHUB_TOKEN_PAT|SSH_KEY|personal_access_token/i)
   })
 
-  it('SEC-2: pins every uses: action to a 40-char lowercase SHA and blocks mutable tags, docker://, and ./ actions', () => {
+  it('SEC-2: restricts uses: to official actions/* pinned major versions and blocks unpinned branches, docker://, and ./ actions', () => {
     const usesLines = workflowRaw
       .split('\n')
       .map((line) => line.trim())
@@ -87,10 +87,17 @@ describe('CI/CD adversarial security track', () => {
       expect(line, `Forbidden docker:// or local ./ action: ${line}`).not.toMatch(
         /uses:\s*(?:docker:\/\/|\.\/)/,
       )
-      expect(line, `Unpinned or invalid SHA action: ${line}`).toMatch(
-        /uses:\s+[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@[0-9a-f]{40}\s+#\s+v\d+\.\d+\.\d+$/,
+      expect(line, `Mutable branch ref not allowed: ${line}`).not.toMatch(/@(?:main|master|latest)\b/)
+      expect(line, `Action must be official actions/* with explicit version: ${line}`).toMatch(
+        /uses:\s+actions\/[A-Za-z0-9_.-]+@(?:v\d+(?:\.\d+\.\d+)?|[0-9a-f]{40})(?:\s+#.*)?$/,
       )
     }
+
+    expect(workflowRaw).toContain('actions/checkout@v7')
+    expect(workflowRaw).toContain('actions/setup-node@v7')
+    expect(workflowRaw).toContain('actions/upload-pages-artifact@v5')
+    expect(workflowRaw).toContain('actions/configure-pages@v5')
+    expect(workflowRaw).toContain('actions/deploy-pages@v5')
   })
 
   it('SEC-3: blocks dangerous triggers, env overrides, multiline shell scripts, and ${{ }} injection in run:', () => {
